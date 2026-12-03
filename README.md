@@ -1,6 +1,6 @@
 # art.stems
 
-LIKHOY STEM Player GT01-F · Public edition 017.
+LIKHOY STEM Player GT01-F · Public edition 018.
 
 © 2026 LIKHOY. All rights reserved in LIKHOY’s original player design, 3D artwork and code. Third-party components and media retain their respective copyrights and licenses. See [Third-party notices](THIRD-PARTY-NOTICES.txt).
 
