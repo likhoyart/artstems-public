@@ -10,7 +10,7 @@ import tempfile
 root = Path(__file__).resolve().parent
 site = root / '_site'
 site.mkdir(exist_ok=True)
-for path in [root / 'index.html', root / 'THIRD-PARTY-NOTICES.txt', *root.glob('*.bin')]:
+for path in [root / 'index.html', root / 'THIRD-PARTY-NOTICES.txt', root / 'tutorial-10.mp4', root / 'tutorial-10.gif', *root.glob('*.bin')]:
     shutil.copyfile(path, site / path.name)
 model_name = 'speaker-case-9e229915bf.bin'
 model = b''.join((root / (model_name + '.part' + str(i))).read_bytes() for i in range(2))
