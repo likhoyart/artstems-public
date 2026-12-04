@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#000000">
 <title>art.stems</title>
 <meta name="copyright" content="© 2026 LIKHOY">
-<meta name="application-version" content="artstems-public-030">
+<meta name="application-version" content="artstems-public-031">
 <style>
 :root{color-scheme:dark;background:#000000;color:#eee;font:16px/1.4 Manrope,Inter,-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;--paper:#000000;--line:#333;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
@@ -483,7 +483,7 @@ html.tut-passed[data-opening=waiting] body::before{content:"art.stems";position:
   document.addEventListener('keydown',e=>{if(phase==='open'&&e.key==='Escape'){e.preventDefault();dismissNow()}},true);
   document.addEventListener('click',e=>{
     if(phase==='closed'&&e.target?.closest?.('#tutorial-replay')){
-      phase='open';inert(true);layer().hidden=false;layer().focus({preventScroll:true});play();
+      document.dispatchEvent(new Event('tutorial-before-replay'));phase='open';inert(true);layer().hidden=false;layer().focus({preventScroll:true});play();
     }else if(phase==='open'&&layer()?.contains(e.target))soundGesture();
   });
   document.addEventListener('DOMContentLoaded',()=>inert(phase!=='closed'),{once:true});
@@ -12914,8 +12914,9 @@ async function prepareSeek(){
  }catch(e){if(token===transportId){pause();status(errorText(e))}}
  finally{if(token===transportId)seeking=false}
 }
+document.addEventListener('tutorial-before-replay',()=>{if(playing||liveRuns.size||seeking)pause(0)});
 async function start(){
- if(!song||playing)return;
+ if(!song||playing||!document.getElementById('tutorial-layer').hidden)return;
  const token=++transportId;
  if(pos>=song.frames/song.rate-.002)pos=0;
  playing=true;seekTarget=pos;renderPlay();
