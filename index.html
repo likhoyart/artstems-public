@@ -449,14 +449,28 @@ html.tut-passed[data-opening=waiting] body::before{content:"art.stems";position:
     dismissNow=dismiss;prepare();v.hidden=false;img.hidden=true;img.removeAttribute('src');
     v.muted=v.defaultMuted=v.playsInline=true;
     v.onplaying=()=>{if(active()&&!fallback){ready();started=moving=true;sync()}};
-    v.onwaiting=()=>{if(active()&&!fallback){moving=false;stop();wait()}};
+    v.onwaiting=()=>{if(active()&&!fallback&&v.readyState<3){moving=false;stop();wait()}};
     v.onpause=()=>{moving=false;stop()};
     v.onerror=useGif;v.onended=dismiss;
     later(()=>{
-      requested=true;el.classList.add('ready');wait();
-      if(!v.hasAttribute('src'))v.src=v.dataset.src;else v.currentTime=0;
-      v.play().catch(useGif);
-      later(()=>{if(!started&&!document.hidden)useGif()},2200);
+      el.classList.add('ready');wait();v.preload='auto';
+      if(!v.hasAttribute('src')){v.src=v.dataset.src;v.load()}else v.currentTime=0;
+      // Prime both media files before starting their clocks, even under heavy page load.
+      let pending=false;
+      const start=()=>{
+        if(!active()||fallback||requested||pending||v.readyState<2)return;
+        pending=true;
+        const begin=()=>{
+          if(!active()||fallback||requested)return;
+          requested=true;v.onloadeddata=v.oncanplay=null;
+          if(clip&&ctx?.state==='running'&&!document.hidden)playSound(0);
+          v.play().catch(useGif);
+          later(()=>{if(!started&&!document.hidden)useGif()},2200);
+        };
+        if(!clip&&loadingClip){loadingClip.then(begin);later(begin,900)}else begin();
+      };
+      v.onloadeddata=v.oncanplay=start;start();
+      later(()=>{if(!requested&&!document.hidden)useGif()},3500);
     },first?470:40);
     tick();
   }
