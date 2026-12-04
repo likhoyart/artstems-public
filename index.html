@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#000000">
 <title>art.stems</title>
 <meta name="copyright" content="© 2026 LIKHOY">
-<meta name="application-version" content="artstems-public-028">
+<meta name="application-version" content="artstems-public-029">
 <style>
 :root{color-scheme:dark;background:#000000;color:#eee;font:16px/1.4 Manrope,Inter,-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;--paper:#000000;--line:#333;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
@@ -302,7 +302,45 @@ html[data-opening=front] #stage{animation:opening-front 1.3s ease-in-out both}
 html.tut-passed[data-opening=ui] #brand{animation:none;opacity:1}
 @media(max-width:350px){#tutorial-replay{padding:0 5px;font-size:11px}#credit{justify-self:start}}
 @media(prefers-reduced-motion:reduce){#tutorial-layer,#tutorial-layer video,#tutorial-skip{transition:none}#tutorial-logo{animation:none}}
-</style><style>#surface #credit{justify-self:center}#credit a,#credit #tutorial-replay{display:inline;position:static;appearance:none;font:inherit;letter-spacing:inherit;color:inherit;background:transparent;border:0;padding:0;min-height:0;text-decoration:none;cursor:pointer}#credit #tutorial-replay:after{content:"";position:absolute;inset:-13px -4px;left:auto;width:40px}#credit a:hover,#credit #tutorial-replay:hover{color:#bbb}</style></head>
+</style><style>#surface #credit{justify-self:center}#credit a,#credit #tutorial-replay{display:inline;position:static;appearance:none;font:inherit;letter-spacing:inherit;color:inherit;background:transparent;border:0;padding:0;min-height:0;text-decoration:none;cursor:pointer}#credit #tutorial-replay:after{content:"";position:absolute;inset:-13px -4px;left:auto;width:40px}#credit a:hover,#credit #tutorial-replay:hover{color:#bbb}</style><style>html.tut-passed[data-opening=waiting] body::before{opacity:var(--loading-placeholder,1)}</style><script id="loading-preset" type="application/json">{
+  "schema": "art.stems.loading",
+  "version": 1,
+  "animation": {
+    "cycleMs": 2400,
+    "minOpacity": 0.3,
+    "maxOpacity": 1,
+    "transitionMs": 450,
+    "curve": "cosine"
+  }
+}</script><script>(() => {
+ const cfg=JSON.parse(document.getElementById('loading-preset').textContent).animation;
+ const root=document.documentElement, reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ let count=0, origin=0, change=0, from=1, opacity=1, frame=0, labels=[];
+ function refreshLabels(){labels=Array.from(document.querySelectorAll('[data-loading-wordmark]'));for(const el of labels)el.style.opacity=String(opacity)}
+ function draw(t){
+  frame=0;
+  const x=cfg.transitionMs?Math.min(1,Math.max(0,(t-change)/cfg.transitionMs)):1;
+  const u=x*x*(3-2*x);
+  const cosine=(1-Math.cos((t-origin)*2*Math.PI/cfg.cycleMs))/2;
+  const target=count?cfg.maxOpacity-(cfg.maxOpacity-cfg.minOpacity)*cosine:1;
+  opacity=reduced.matches?1:from+(target-from)*u;
+  for(const el of labels)el.style.opacity=String(opacity);
+  if(root.dataset.opening==='waiting'&&root.classList.contains('tut-passed'))root.style.setProperty('--loading-placeholder',String(opacity));else if(root.style.getPropertyValue('--loading-placeholder'))root.style.removeProperty('--loading-placeholder');
+  if(!document.hidden&&!reduced.matches&&(count||x<1))frame=requestAnimationFrame(draw);
+ }
+ function tick(){if(!frame&&!document.hidden)frame=requestAnimationFrame(draw)}
+ function changeState(on){change=performance.now();from=opacity;if(on){origin=change;root.dataset.loading=''}else delete root.dataset.loading;tick()}
+ function begin(){
+  if(++count===1)changeState(true);
+  let open=true;return ()=>{if(!open)return;open=false;if(--count===0)changeState(false)};
+ }
+ function track(work){const done=begin();try{return Promise.resolve(work()).finally(done)}catch(err){done();throw err}}
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelAnimationFrame(frame);frame=0}else tick()});
+ reduced.addEventListener?.('change',tick);
+ window.artStemsLoading={begin,track,refreshLabels};
+ const parsed=begin();document.addEventListener('DOMContentLoaded',()=>{refreshLabels();parsed()},{once:true});
+})();
+</script></head>
 <body><style>#tutorial-logo{left:var(--pad,clamp(16px,4vw,60px));top:max(18px,env(safe-area-inset-top));font:550 clamp(18px,2.1vw,27px)/1 Helvetica,Arial,sans-serif;letter-spacing:-.01em}#tutorial-layer img{width:100%;height:100%;min-height:0;object-fit:contain}#tutorial-layer [hidden]{display:none!important}</style><style>
 #tutorial-layer{isolation:isolate}
 #tutorial-layer.leaving{pointer-events:auto}
@@ -315,13 +353,16 @@ html.tut-passed[data-opening=waiting] body::before{content:"art.stems";position:
   const layer = () => document.getElementById('tutorial-layer');
   const media = () => layer()?.querySelector('video');
   const setInert = value => { const s = document.getElementById('surface'); if (s) s.inert = value; };
+  let endMedia=null;
+  function mediaWait(){if(!endMedia)endMedia=artStemsLoading.begin()}
+  function mediaDone(){if(endMedia){endMedia();endMedia=null}}
   let phase = 'open', first = true, epoch = 0, timers = [], mediaReady = false;
   function cancel() { timers.forEach(clearTimeout); timers = []; }
   function later(fn, ms) { const id = epoch; timers.push(setTimeout(() => { if (id === epoch) fn(); }, ms)); }
   function dismiss() {
     const el = layer();
     if (!el || phase !== 'open') return;
-    phase = 'closing'; ++epoch; cancel();
+    phase = 'closing'; ++epoch; cancel(); mediaDone();
     el.classList.add('leaving');
     const v = media(); if (v) { v.onended = v.onerror = null; v.pause(); }
     const finish = () => {
@@ -349,16 +390,22 @@ html.tut-passed[data-opening=waiting] body::before{content:"art.stems";position:
     const el = layer(), v = media(), img = el.querySelector('img'), id = epoch;
     const current = () => epoch === id && phase === 'open';
     let fallbackUsed = false;
+    const waitVideo=()=>{if(current()&&!fallbackUsed)mediaWait()};
+    const readyVideo=()=>{if(current()&&!fallbackUsed)mediaDone()};
+    v.onwaiting=waitVideo;v.onplaying=v.oncanplay=readyVideo;
     function fallback() {
       if (!current() || fallbackUsed) return;
       fallbackUsed = true; v.onerror = v.onended = null; v.pause(); v.hidden = true;
+      mediaWait();img.onload=img.onerror=()=>{if(current()&&fallbackUsed)mediaDone()};
       img.src = img.dataset.src; img.hidden = false;
+      if(img.complete)mediaDone();
       later(dismiss, 22800);
     }
     v.hidden = false; img.hidden = true; img.removeAttribute('src'); v.muted = v.defaultMuted = v.playsInline = true;
     v.onerror = fallback; v.onended = () => { if (current()) dismiss(); };
     later(() => {
       el.classList.add('ready');
+      if(v.readyState<3)mediaWait();
       if (!v.hasAttribute('src')) v.src = v.dataset.src;
       else { try { v.currentTime = 0; } catch {} }
       try { v.play()?.catch(fallback); } catch { fallback(); }
@@ -372,11 +419,11 @@ html.tut-passed[data-opening=waiting] body::before{content:"art.stems";position:
     document.getElementById('tutorial-skip').focus({preventScroll:true}); playMedia();
   });
   document.addEventListener('DOMContentLoaded', () => setInert(phase !== 'closed'), {once:true});
-  document.addEventListener('artstems-tutorial-media', () => { mediaReady = true; playMedia(); }, {once:true});
+  document.addEventListener('artstems-tutorial-media', () => { mediaReady = true; artStemsLoading.refreshLabels(); playMedia(); }, {once:true});
 })();
-</script><section id="tutorial-layer" role="dialog" aria-modal="true" aria-label="Player tutorial"><span id="tutorial-logo">art.stems</span><button type="button" id="tutorial-skip">Skip tutorial</button><video muted playsinline preload="none" aria-label="Play, then slide along a light strip to adjust its track" data-src="tutorial-10.mp4"></video><img hidden alt="Player tutorial" data-src="tutorial-10.gif"></section><script>document.dispatchEvent(new Event("artstems-tutorial-media"))</script>
+</script><section id="tutorial-layer" role="dialog" aria-modal="true" aria-label="Player tutorial"><span id="tutorial-logo"><span data-loading-wordmark>art.stems</span></span><button type="button" id="tutorial-skip">Skip tutorial</button><video muted playsinline preload="none" aria-label="Play, then slide along a light strip to adjust its track" data-src="tutorial-10.mp4"></video><img hidden alt="Player tutorial" data-src="tutorial-10.gif"></section><script>document.dispatchEvent(new Event("artstems-tutorial-media"))</script>
 <main id="surface" data-layout="object">
-<header id="mast"><span id="brand">art.stems</span>
+<header id="mast"><span id="brand"><span data-loading-wordmark>art.stems</span></span>
 
 <button id="case-next" type="button" aria-label="Switch case" title="Next case"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 10a8.2 8.2 0 0 1 13.8-4.4L20 8M20 3.5V8h-4.5M20 14a8.2 8.2 0 0 1-13.8 4.4L4 16M4 20.5V16h4.5"/></svg></button>
 </header>
@@ -12409,7 +12456,7 @@ async function refineTitle(t){
  if(!t||t.catalogued||catalogSeen.has(t.id)||!navigator.onLine)return;
  const f=identityOf(t.name,t);if(!f.artist||!f.title)return;
  catalogSeen.add(t.id);
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3800);
+ const endLookup=artStemsLoading.begin(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3800);
  try{
   const url=new URL('https://itunes.apple.com/search');url.search=new URLSearchParams({term:f.artist+' '+f.title,entity:'song',media:'music',limit:'12'});
   const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});if(!response.ok)return;
@@ -12419,7 +12466,7 @@ async function refineTitle(t){
   const official=hits[0].trackName;try{localStorage.setItem('art.stems.title.'+t.id,official)}catch{}
   for(const item of [t,song,...wheelTracks])if(item?.id===t.id){item.title=official;item.catalogued=true}
   drawWheel();
- }catch{}finally{clearTimeout(timer)}
+ }catch{}finally{clearTimeout(timer);endLookup()}
 }
 function applyCachedTitle(t){try{const v=localStorage.getItem('art.stems.title.'+t.id);if(v){t.title=v;t.catalogued=true}}catch{}return t}
 
@@ -12618,7 +12665,8 @@ async function deleteSong(song){
 }
 async function songList(){return db?await reqResult(trackTx(['songs'],'readonly').objectStore('songs').getAll()):Array.from(memory.values(),v=>v.meta)}
 let libraryRevision=0;
-async function listSongs(){
+function listSongs(){return artStemsLoading.track(listSongsContent)}
+ async function listSongsContent(){
  const revision=++libraryRevision;await storageReady;const saved=(await songList()).filter(s=>s?.complete).sort((a,b)=>b.created-a.created);
  if(revision!==libraryRevision)return;
  const tracks=[...builtIns,...saved.map(applyCachedTitle)];
@@ -12671,6 +12719,7 @@ function bufferBlock(track,index){
    return buffer;
   });
  });
+ const pendingAudio=entry;entry=artStemsLoading.track(()=>pendingAudio);
  playbackBlocks.set(cacheKey,entry);
  // Queued sources retain the buffers they need. Bound the additional seek cache.
  if(playbackBlocks.size>3)playbackBlocks.delete(playbackBlocks.keys().next().value);
@@ -12949,7 +12998,9 @@ async function fileDigest(file,task,encoded=null){
  return Array.from(hash,v=>v.toString(16).padStart(2,'0')).join('');
 }
 function check(j){if(j.cancelled)throw new Error('Canceled')}
+let finishImportIndicator;
 function setBusy(b){
+ if(b){finishImportIndicator??=artStemsLoading.begin()}else{finishImportIndicator?.();finishImportIndicator=null}
  $('choose').disabled=b||exporting;
  $('cancel').hidden=!b;$('jobbar').hidden=!b&&!$('status').textContent;
 
@@ -13425,7 +13476,8 @@ function buildOrbit(canvas,model,camera,readLevels){
  const ambient=new T.HemisphereLight(0xf5f5f5,0x595959,.32);
  scene.add(...Object.values(lamps),ambient);
  const turn={value:new T.Vector2(1,0)},wear={value:1},studioGain={value:1},surfaceStudio={value:1},environmentMaterials=new Set(),finishLayers=[];
- const greenWear=new T.TextureLoader().load(model.wear,()=>invalidate());greenWear.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy?.()||1);
+ const endWear=artStemsLoading.begin();
+ let greenWear;try{greenWear=new T.TextureLoader().load(model.wear,()=>{endWear();invalidate()},undefined,()=>endWear())}catch(e){endWear();throw e}greenWear.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy?.()||1);
 
  const names=['vocals','drums','bass','other','master'],meters=[],local=new T.Vector3();
  let isolated=false,yaw=0,pitch=0,frame=0,ready=false,lost=false,active=true;
@@ -13898,7 +13950,8 @@ function buildOrbit(canvas,model,camera,readLevels){
  }
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true;finishCaseFade();settle();sync()});canvas.addEventListener('webglcontextrestored',()=>{lost=false;lastW=0;sync()});document.addEventListener('visibilitychange',invalidate);
  names.forEach(k=>makeMeter(k,model.lamps[k]));
- async function loadAssembly(){
+ function loadAssembly(){return artStemsLoading.track(loadAssemblyContent)}
+ async function loadAssemblyContent(){
   try{
    const raw=await readPackedAsset('speaker-case','model/gltf-binary');
    const result=await new T.GLTFLoader().parseAsync(raw,'');
