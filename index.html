@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#000000">
 <title>art.stems</title>
 <meta name="copyright" content="© 2026 LIKHOY">
-<meta name="application-version" content="artstems-public-029">
+<meta name="application-version" content="artstems-public-030">
 <style>
 :root{color-scheme:dark;background:#000000;color:#eee;font:16px/1.4 Manrope,Inter,-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;--paper:#000000;--line:#333;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
@@ -348,80 +348,134 @@ html.tut-passed[data-opening=ui] #brand{animation:none;opacity:1}
 #tutorial-layer #tutorial-skip{grid-area:2/1;position:relative;z-index:2;align-self:end;min-width:132px;min-height:48px;opacity:1;pointer-events:auto;touch-action:manipulation}
 #tutorial-layer #tutorial-logo{pointer-events:none}
 html.tut-passed[data-opening=waiting] body::before{content:"art.stems";position:fixed;left:var(--pad,clamp(16px,4vw,60px));top:max(18px,env(safe-area-inset-top));font:550 clamp(18px,2.1vw,27px)/1 Helvetica,Arial,sans-serif;letter-spacing:-.01em;pointer-events:none}
+#tutorial-layer{grid-template-rows:minmax(0,1fr) auto auto}
+#tutorial-layer #tutorial-skip{visibility:hidden;opacity:0;pointer-events:none}
+#tutorial-layer.can-skip #tutorial-skip{visibility:visible;opacity:1;pointer-events:auto}
+#tutorial-credit{grid-area:3/1;margin:clamp(20px,4vh,44px) 0 7px;font:300 10px/1.2 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:.035em;color:#757575;opacity:0;transition:opacity .4s}
+#tutorial-layer.can-skip #tutorial-credit{opacity:1}
+#tutorial-sound{position:absolute;right:var(--pad,16px);top:max(6px,env(safe-area-inset-top));min-height:44px;background:transparent;border:0;color:#aaa;font:400 12px Helvetica,Arial,sans-serif;text-decoration:underline;text-underline-offset:.18em;cursor:pointer}
+@media(prefers-reduced-motion:reduce){#tutorial-credit{transition:none}}
 </style><script>(() => {
-  const root = document.documentElement;
-  const layer = () => document.getElementById('tutorial-layer');
-  const media = () => layer()?.querySelector('video');
-  const setInert = value => { const s = document.getElementById('surface'); if (s) s.inert = value; };
-  let endMedia=null;
-  function mediaWait(){if(!endMedia)endMedia=artStemsLoading.begin()}
-  function mediaDone(){if(endMedia){endMedia();endMedia=null}}
-  let phase = 'open', first = true, epoch = 0, timers = [], mediaReady = false;
-  function cancel() { timers.forEach(clearTimeout); timers = []; }
-  function later(fn, ms) { const id = epoch; timers.push(setTimeout(() => { if (id === epoch) fn(); }, ms)); }
-  function dismiss() {
-    const el = layer();
-    if (!el || phase !== 'open') return;
-    phase = 'closing'; ++epoch; cancel(); mediaDone();
-    el.classList.add('leaving');
-    const v = media(); if (v) { v.onended = v.onerror = null; v.pause(); }
-    const finish = () => {
-      if (phase !== 'closing') return;
-      phase = 'closed'; el.hidden = true; setInert(false);
-      if (first) {
-        first = false; window.introDone = true; root.classList.add('tut-passed');
-        window.playerIntroReady?.();
-      } else document.querySelector('#tutorial-replay')?.focus({preventScroll:true});
-    };
-    later(finish, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 550);
-  }
-  function bindInput(e) {
-    if (!e.target?.closest?.('#tutorial-skip')) return;
-    if (e.type === 'pointerup' && (!e.isPrimary || e.button !== 0)) return;
-    if (e.cancelable) e.preventDefault();
-    e.stopPropagation(); dismiss();
-  }
-  for (const type of ['pointerup', 'touchend', 'click']) document.addEventListener(type, bindInput, {capture:true, passive:false});
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && phase === 'open') { e.preventDefault(); dismiss(); }
-  }, true);
-  function playMedia() {
-    if (!mediaReady || phase !== 'open') return;
-    const el = layer(), v = media(), img = el.querySelector('img'), id = epoch;
-    const current = () => epoch === id && phase === 'open';
-    let fallbackUsed = false;
-    const waitVideo=()=>{if(current()&&!fallbackUsed)mediaWait()};
-    const readyVideo=()=>{if(current()&&!fallbackUsed)mediaDone()};
-    v.onwaiting=waitVideo;v.onplaying=v.oncanplay=readyVideo;
-    function fallback() {
-      if (!current() || fallbackUsed) return;
-      fallbackUsed = true; v.onerror = v.onended = null; v.pause(); v.hidden = true;
-      mediaWait();img.onload=img.onerror=()=>{if(current()&&fallbackUsed)mediaDone()};
-      img.src = img.dataset.src; img.hidden = false;
-      if(img.complete)mediaDone();
-      later(dismiss, 22800);
+  const root=document.documentElement;
+  const layer=()=>document.getElementById('tutorial-layer');
+  const inert=value=>{let s=document.getElementById('surface');if(s)s.inert=value};
+  const DURATION=15.2, FADE=.5;
+  let phase='open',first=true,run=0,endWait,cleanup=()=>{},dismissNow=()=>{},soundGesture=()=>{};
+  let ctx,clip,loadingClip,src,gain,sourceZero;
+  function wait(){endWait??=artStemsLoading.begin()}
+  function ready(){endWait?.();endWait=null}
+  function stop(fade=0){
+    if(!src)return false;
+    const node=src,g=gain,t=ctx.currentTime;
+    src=gain=null;
+    g.gain.cancelScheduledValues(t);
+    if(fade&&ctx.state==='running'){
+      g.gain.setValueAtTime(g.gain.value,t);g.gain.linearRampToValueAtTime(0,t+fade);
+      try{node.stop(t+fade)}catch{} return true;
     }
-    v.hidden = false; img.hidden = true; img.removeAttribute('src'); v.muted = v.defaultMuted = v.playsInline = true;
-    v.onerror = fallback; v.onended = () => { if (current()) dismiss(); };
-    later(() => {
-      el.classList.add('ready');
-      if(v.readyState<3)mediaWait();
-      if (!v.hasAttribute('src')) v.src = v.dataset.src;
-      else { try { v.currentTime = 0; } catch {} }
-      try { v.play()?.catch(fallback); } catch { fallback(); }
-      later(() => { if (v.currentTime < .05) fallback(); }, 1800);
-    }, first ? 470 : 40);
+    try{node.stop()}catch{} return false;
   }
-  document.addEventListener('click', e => {
-    if (phase !== 'closed' || !e.target?.closest?.('#tutorial-replay')) return;
-    ++epoch; cancel(); phase = 'open'; const el = layer();
-    setInert(true); el.classList.remove('leaving', 'ready'); el.hidden = false;
-    document.getElementById('tutorial-skip').focus({preventScroll:true}); playMedia();
+  function prepare(){
+    try{
+      ctx??=new (window.AudioContext||window.webkitAudioContext)();
+      if(!clip&&!loadingClip)loadingClip=fetch(layer().dataset.music).then(r=>{if(!r.ok)throw Error();return r.arrayBuffer()})
+        .then(b=>ctx.decodeAudioData(b)).then(b=>{clip=b}).catch(()=>{}).finally(()=>{loadingClip=null});
+      if(ctx.state!=='running')ctx.resume().catch(()=>{});
+    }catch{}
+  }
+  function playSound(pos){
+    if(!clip||ctx?.state!=='running'||pos<0||pos>=Math.min(DURATION,clip.duration))return;
+    if(src&&Math.abs((ctx.currentTime-sourceZero)-pos)<.22)return;
+    stop();const s=ctx.createBufferSource(),g=ctx.createGain(),now=ctx.currentTime;
+    s.buffer=clip;s.connect(g);g.connect(ctx.destination);
+    if(pos>.08){g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(1,now+Math.min(FADE,DURATION-pos))}
+    s.onended=()=>{s.disconnect();g.disconnect();if(src===s)src=gain=null};
+    src=s;gain=g;sourceZero=now-pos;s.start(now,pos);
+  }
+  function play(){
+    const id=++run,el=layer(),v=el.querySelector('video'),img=el.querySelector('img'),
+      skip=el.querySelector('#tutorial-skip'),sound=el.querySelector('#tutorial-sound');
+    const active=()=>id===run&&phase==='open';
+    let requested=false,lastPosition=0,fallback=false,started=false,moving=false,gifStart=0,raf=0,timers=[],lastSync=-1;
+    const later=(fn,ms)=>timers.push(setTimeout(()=>{if(active())fn()},ms));
+    const pos=()=>fallback?(gifStart?(performance.now()-gifStart)/1000:0):v.currentTime;
+    const showSkip=()=>{if(skip.disabled){skip.disabled=false;el.classList.add('can-skip')}};
+    function sync(){
+      if(!active()||!started)return;
+      sound.hidden=!ctx||ctx.state==='running'||document.hidden;
+      if(moving&&!document.hidden)playSound(pos());
+    }
+    soundGesture=()=>{if(active()){prepare();sync()}};
+    function tick(){
+      if(!active())return;
+      let p=pos();
+      // WebKit can resume after a seek without another playing event.
+      if(!fallback&&requested&&!v.paused&&!v.seeking&&p>lastPosition+.008){
+        if(!moving){started=moving=true;ready();sync()} lastPosition=p;
+      }
+      if(started&&p>=1.5)showSkip();
+      if(fallback&&started&&p>=DURATION){dismiss();return}
+      if(performance.now()-lastSync>100){sync();lastSync=performance.now()}
+      raf=requestAnimationFrame(tick);
+    }
+    function dismiss(){
+      if(!active())return;
+      phase='closing';cleanup();let fading=stop(FADE);
+      el.classList.add('leaving');sound.hidden=true;skip.disabled=true;v.pause();
+      const ms=matchMedia('(prefers-reduced-motion: reduce)').matches?(fading?500:0):550;
+      setTimeout(()=>{
+        if(id!==run||phase!=='closing')return;
+        phase='closed';el.hidden=true;inert(false);if(ctx?.state==='running')ctx.suspend().catch(()=>{});
+        if(first){first=false;window.introDone=true;root.classList.add('tut-passed');window.playerIntroReady?.()}
+        else document.querySelector('#tutorial-replay')?.focus({preventScroll:true});
+      },ms);
+    }
+    function useGif(){
+      if(!active()||fallback)return;
+      fallback=true;started=moving=false;stop();v.onended=v.onplaying=v.onwaiting=v.onpause=v.onerror=null;v.pause();v.hidden=true;
+      wait();img.onload=()=>{if(!active()||started)return;ready();gifStart=performance.now();started=moving=true;sync();later(dismiss,DURATION*1000)};
+      img.onerror=()=>{if(active()){ready();showSkip();later(dismiss,700)}};
+      img.hidden=false;img.src=img.dataset.src;
+      later(()=>{if(!started){ready();showSkip();dismiss()}},8000);
+    }
+    cleanup=()=>{
+      timers.forEach(clearTimeout);cancelAnimationFrame(raf);ready();soundGesture=()=>{};
+      v.onplaying=v.onwaiting=v.onpause=v.onerror=v.onended=null;img.onload=img.onerror=null;
+      document.removeEventListener('visibilitychange',visibility);
+    };
+    function visibility(){if(document.hidden){stop();if(!fallback)v.pause()}else if(requested&&!fallback){v.play().catch(useGif)}else sync()}
+    document.addEventListener('visibilitychange',visibility);
+    el.classList.remove('leaving','ready','can-skip');skip.disabled=true;sound.hidden=true;
+    dismissNow=dismiss;prepare();v.hidden=false;img.hidden=true;img.removeAttribute('src');
+    v.muted=v.defaultMuted=v.playsInline=true;
+    v.onplaying=()=>{if(active()&&!fallback){ready();started=moving=true;sync()}};
+    v.onwaiting=()=>{if(active()&&!fallback){moving=false;stop();wait()}};
+    v.onpause=()=>{moving=false;stop()};
+    v.onerror=useGif;v.onended=dismiss;
+    later(()=>{
+      requested=true;el.classList.add('ready');wait();
+      if(!v.hasAttribute('src'))v.src=v.dataset.src;else v.currentTime=0;
+      v.play().catch(useGif);
+      later(()=>{if(!started&&!document.hidden)useGif()},2200);
+    },first?470:40);
+    tick();
+  }
+  function input(e){
+    if(!e.target?.closest?.('#tutorial-skip')||document.getElementById('tutorial-skip').disabled)return;
+    if(e.type==='pointerup'&&(!e.isPrimary||e.button!==0))return;
+    if(e.cancelable)e.preventDefault();e.stopPropagation();dismissNow();
+  }
+  for(const name of ['pointerup','touchend','click'])document.addEventListener(name,input,{capture:true,passive:false});
+  document.addEventListener('keydown',e=>{if(phase==='open'&&e.key==='Escape'){e.preventDefault();dismissNow()}},true);
+  document.addEventListener('click',e=>{
+    if(phase==='closed'&&e.target?.closest?.('#tutorial-replay')){
+      phase='open';inert(true);layer().hidden=false;layer().focus({preventScroll:true});play();
+    }else if(phase==='open'&&layer()?.contains(e.target))soundGesture();
   });
-  document.addEventListener('DOMContentLoaded', () => setInert(phase !== 'closed'), {once:true});
-  document.addEventListener('artstems-tutorial-media', () => { mediaReady = true; artStemsLoading.refreshLabels(); playMedia(); }, {once:true});
+  document.addEventListener('DOMContentLoaded',()=>inert(phase!=='closed'),{once:true});
+  document.addEventListener('artstems-tutorial-media',()=>{artStemsLoading.refreshLabels();play()},{once:true});
 })();
-</script><section id="tutorial-layer" role="dialog" aria-modal="true" aria-label="Player tutorial"><span id="tutorial-logo"><span data-loading-wordmark>art.stems</span></span><button type="button" id="tutorial-skip">Skip tutorial</button><video muted playsinline preload="none" aria-label="Play, then slide along a light strip to adjust its track" data-src="tutorial-10.mp4"></video><img hidden alt="Player tutorial" data-src="tutorial-10.gif"></section><script>document.dispatchEvent(new Event("artstems-tutorial-media"))</script>
+</script><section id="tutorial-layer" tabindex="-1" data-music="tutorial-music-030.mp3" role="dialog" aria-modal="true" aria-label="Player tutorial"><span id="tutorial-logo"><span data-loading-wordmark>art.stems</span></span><button type="button" id="tutorial-skip" disabled>Skip tutorial</button><small id="tutorial-credit">music by meat computer</small><button type="button" id="tutorial-sound" hidden>enable sound</button><video muted playsinline preload="none" aria-label="Play, then slide along a light strip to adjust its track" data-src="tutorial-030.mp4"></video><img hidden alt="Player tutorial" data-src="tutorial-030.gif"></section><script>document.dispatchEvent(new Event("artstems-tutorial-media"))</script>
 <main id="surface" data-layout="object">
 <header id="mast"><span id="brand"><span data-loading-wordmark>art.stems</span></span>
 
