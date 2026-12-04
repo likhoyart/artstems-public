@@ -12,6 +12,11 @@ site = root / '_site'
 site.mkdir(exist_ok=True)
 for path in [root / 'index.html', root / 'THIRD-PARTY-NOTICES.txt', *root.glob('*.bin')]:
     shutil.copyfile(path, site / path.name)
+model_name = 'speaker-case-9e229915bf.bin'
+model = b''.join((root / (model_name + '.part' + str(i))).read_bytes() for i in range(2))
+if hashlib.sha256(model).hexdigest() != '9e229915bf2d22f1c0258da3cff207ba3ad5e513cc48b98f2727c0c9e446c3ca':
+    raise ValueError('Unexpected model content')
+(site / model_name).write_bytes(model)
 catalog = json.loads(re.search(r'<script type="application/json" id="recordings">(.*?)</script>', (site/'index.html').read_text(), re.S)[1])
 sources = json.loads((root / 'library-source.json').read_text())
 if {track['id'] for track in catalog} != set(sources):
